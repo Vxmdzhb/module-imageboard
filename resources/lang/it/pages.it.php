@@ -15,7 +15,7 @@ return [
     'WORDING_BOARD_SEARCH'      => 'board-search',
     'WORDING_BOARD_OVERBOARD.title'       => 'Overboard',
     'WORDING_BOARD_OVERBOARD.description' => 'I thread più recenti di tutte le bacheche.',
-    'WORDING_BOARD_SEARCH.title'          => 'Cerca',
+    'WORDING_BOARD_SEARCH.title'          => 'Cerca nelle board',
     'WORDING_BOARD_SEARCH.description'    => 'Cerca post in tutte le bacheche.',
     'WORDING_BOARD_MOD.title'             => 'Moderazione',
     'WORDING_BOARD_MOD.description'       => 'Pannello di moderazione della bacheca.',

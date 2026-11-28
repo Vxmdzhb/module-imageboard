@@ -51,12 +51,10 @@ final class BoardOverboardController extends AbstractController
     public function handle(): Result
     {
         $this->t->load('Imageboard');
-        $this->ctx->set('board_nav_show', true);
-        $this->ctx->set('board_top_nav', $this->nav->topNav('overboard'));
+        $this->nav->apply($this->ctx, 'overboard');
 
         if ($this->gate->cannot(ImageboardPermission::VIEW)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $tr   = $this->threads->newestAcrossBoards(self::OVERBOARD_LIMIT);

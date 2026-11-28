@@ -37,22 +37,19 @@ final class BoardFileController extends AbstractController
     public function handle(): Result
     {
         if ($this->gate->cannot(ImageboardPermission::VIEW)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $raw   = $this->request->query()->get('t') ?? '';
         $token = is_scalar($raw) ? (string) $raw : '';
         if (strlen($token) !== 32 || !ctype_xdigit($token)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $result = $this->repo->findByToken($token);
         $row    = $result->isOk() ? $result->unwrap() : null;
         if (!is_array($row)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $wantThumb = self::queryStr($this->request, 'thumb') !== '';
@@ -62,8 +59,7 @@ final class BoardFileController extends AbstractController
         // Videos carry no server-side thumbnail (zero-dependency: no ffmpeg), so
         // a thumb request for one is not serviceable.
         if ($wantThumb && $isVideo) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $stored = self::mStr($row, $wantThumb ? 'thumb_name' : 'full_name');
@@ -74,15 +70,13 @@ final class BoardFileController extends AbstractController
         $namePattern  = $isVideo ? '/^[a-f0-9]{32}\.(?:webm|mp4)$/' : '/^[a-f0-9]{32}\.(?:jpg|png|gif|webp)$/';
         $allowedMimes = $isVideo ? ['video/webm', 'video/mp4'] : ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
         if (preg_match($namePattern, $stored) !== 1 || !in_array($mime, $allowedMimes, true)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $dir  = $this->config->uploadDir();
         $path = $dir . '/' . $stored;
         if ($dir === '' || !is_file($path)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         header('Content-Type: ' . $mime);

@@ -116,4 +116,7 @@ return [
     // ── Presentazione: banner + regole + link feed ──
     'board.rules'             => 'Regole',
     'board.feed'              => 'Feed',
+    'board.nav.boards' => 'Board',
+    'board.nav.board' => 'Questa board',
+    'board.nav.mod' => 'Moderazione',
 ];

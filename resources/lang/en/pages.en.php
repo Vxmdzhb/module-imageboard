@@ -15,7 +15,7 @@ return [
     'WORDING_BOARD_SEARCH'      => 'board-search',
     'WORDING_BOARD_OVERBOARD.title'       => 'Overboard',
     'WORDING_BOARD_OVERBOARD.description' => 'Newest threads across all boards.',
-    'WORDING_BOARD_SEARCH.title'          => 'Search',
+    'WORDING_BOARD_SEARCH.title'          => 'Board search',
     'WORDING_BOARD_SEARCH.description'    => 'Search posts across the boards.',
     'WORDING_BOARD_MOD.title'             => 'Moderation',
     'WORDING_BOARD_MOD.description'       => 'Board moderation surface.',

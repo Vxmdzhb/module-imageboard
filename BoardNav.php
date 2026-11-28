@@ -5,6 +5,7 @@ namespace AstrX\Imageboard;
 
 use AstrX\I18n\Translator;
 use AstrX\Routing\UrlGenerator;
+use AstrX\Template\TemplateVars;
 
 /**
  * Builds the imageboard-wide navbar shown on every board page: the boards home
@@ -26,6 +27,22 @@ final class BoardNav
         private readonly UrlGenerator    $urlGen,
         private readonly Translator      $t,
     ) {}
+
+    /**
+     * Switch the board navbars on (partials/board_nav.html): the cross-board bar
+     * with $active highlighted, and the names screen readers announce for it and
+     * for the per-board and moderation bars a page may add.
+     *
+     * @param string $active 'home' | 'overboard' | 'search' | a board slug | '' (none)
+     */
+    public function apply(TemplateVars $ctx, string $active = ''): void
+    {
+        $ctx->set('board_nav_show',        true);
+        $ctx->set('board_top_nav',         $this->topNav($active));
+        $ctx->set('board_nav_label',       $this->t->t('board.nav.boards'));
+        $ctx->set('board_local_nav_label', $this->t->t('board.nav.board'));
+        $ctx->set('board_mod_nav_label',   $this->t->t('board.nav.mod'));
+    }
 
     /**
      * @param string $active 'home' | 'overboard' | 'search' | a board slug | '' (none)

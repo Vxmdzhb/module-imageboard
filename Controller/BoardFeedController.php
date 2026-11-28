@@ -48,16 +48,14 @@ final class BoardFeedController extends AbstractController
     public function handle(): Result
     {
         if ($this->gate->cannot(ImageboardPermission::VIEW)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $slug  = self::queryStr($this->request, 'board');
         $bR    = $this->boards->bySlug($slug);
         $board = $bR->isOk() ? $bR->unwrap() : null;
         if (!is_array($board)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $slug  = self::mStr($board, 'slug');

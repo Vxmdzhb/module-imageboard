@@ -50,12 +50,10 @@ final class BoardSearchController extends AbstractController
     public function handle(): Result
     {
         $this->t->load('Imageboard');
-        $this->ctx->set('board_nav_show', true);
-        $this->ctx->set('board_top_nav', $this->nav->topNav('search'));
+        $this->nav->apply($this->ctx, 'search');
 
         if ($this->gate->cannot(ImageboardPermission::VIEW)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $q         = self::queryStr($this->request, 'q');
