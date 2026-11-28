@@ -33,6 +33,7 @@ final class ImageboardConfig
     private int    $defaultMaxReplies = 500;    // thread auto-locks past this (0 = unlimited)
     private string $flagBasePath      = '/flags';
     private int    $threadsPerPage    = 10;
+    private int    $liveRefreshSecs   = 30;    // a thread's "auto-refresh" interval
     private int    $previewReplies    = 5;      // replies shown under each thread on the index
     private bool   $allowAuthPosts    = true;   // logged-in users may post under their account (no captcha)
     // Post-author name colour per role, keyed by UserGroup case name. Stored as a
@@ -69,6 +70,7 @@ final class ImageboardConfig
     #[InjectConfig('default_max_replies')] public function setDefaultMaxReplies(int $v): void { $this->defaultMaxReplies = max(0, $v); }
     #[InjectConfig('flag_base_path')]      public function setFlagBasePath(string $v): void   { $this->flagBasePath = rtrim(trim($v), '/'); }
     #[InjectConfig('threads_per_page')]    public function setThreadsPerPage(int $v): void    { $this->threadsPerPage = max(1, $v); }
+    #[InjectConfig('live_refresh_secs')]   public function setLiveRefreshSecs(int $v): void   { $this->liveRefreshSecs = max(5, $v); }
     #[InjectConfig('preview_replies')]     public function setPreviewReplies(int $v): void    { $this->previewReplies = max(0, $v); }
     #[InjectConfig('allow_authenticated_posts')] public function setAllowAuthPosts(bool $v): void { $this->allowAuthPosts = $v; }
     #[InjectConfig('role_colors')]         public function setRoleColorsRaw(string $v): void  { $this->roleColorsRaw = trim($v); }
@@ -100,6 +102,7 @@ final class ImageboardConfig
     public function defaultMaxReplies(): int { return $this->defaultMaxReplies; }
     public function flagBasePath(): string   { return $this->flagBasePath; }
     public function threadsPerPage(): int    { return $this->threadsPerPage; }
+    public function liveRefreshSecs(): int   { return $this->liveRefreshSecs; }
     public function previewReplies(): int    { return $this->previewReplies; }
 
     /** Logged-in users may post under their account identity without a captcha. */

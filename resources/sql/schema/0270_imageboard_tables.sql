@@ -87,7 +87,6 @@ CREATE TABLE IF NOT EXISTS `board_post`
     `delete_pw_hash` VARCHAR(255)  NOT NULL DEFAULT '',            -- poster self-delete password
     `sage`           TINYINT       NOT NULL DEFAULT 0,
     `banned`         TINYINT       NOT NULL DEFAULT 0,             -- "USER WAS BANNED FOR THIS POST"
-    `verified`       TINYINT       NOT NULL DEFAULT 0,            -- verified-account poster badge
     `created_at`     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT `board_post_thread_fk` FOREIGN KEY (`thread_id`) REFERENCES `board_thread` (`id`) ON DELETE CASCADE,
     CONSTRAINT `board_post_board_fk`  FOREIGN KEY (`board_id`)  REFERENCES `board`        (`id`) ON DELETE CASCADE,

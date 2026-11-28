@@ -27,6 +27,7 @@ return [
     'admin.config.imageboard.field.threads_per_page'    => 'Thread per pagina indice',
     'admin.config.imageboard.field.preview_replies'     => 'Anteprima risposte per thread',
     'admin.config.imageboard.field.role_colors'         => 'Colori dei nomi per ruolo',
+    'admin.config.imageboard.field.live_refresh_secs'   => 'Intervallo di aggiornamento automatico dei thread (secondi)',
     'admin.config.imageboard.hint.upload_max_pixels'    => 'Rifiuta le decompression bomb prima di decodificare l\'immagine. 16000000 ≈ 4000×4000.',
     'admin.config.imageboard.hint.role_colors'          => 'Coppie RUOLO:colore separate da virgola (es. ADMIN:red,MOD:purple,USER:white). I colori sono nomi CSS o #hex. I ruoli si abbinano per nome — aggiungi una coppia per ogni ruolo personalizzato; i ruoli non elencati usano il colore predefinito del tema.',
     'admin.config.imageboard.hint.allow_authenticated_posts' => 'Se attivo, gli utenti registrati pubblicano col proprio account senza captcha e possono scegliere l\'anonimato per singolo post. Se disattivo, tutti pubblicano come ospiti (captcha secondo l\'impostazione sopra).',

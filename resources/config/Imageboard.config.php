@@ -20,6 +20,8 @@ return [
         'default_max_replies' => 500,   // thread auto-locks past this; 0 = unlimited (bounds thread-view cost)
         'flag_base_path'      => '/flags',
         'threads_per_page'    => 10,
+        // A thread's "auto-refresh" reloads the page this often (seconds, 5 or more).
+        'live_refresh_secs'   => 30,
         'preview_replies'     => 5,
         'allow_authenticated_posts' => true, // logged-in users may post under their account without a captcha
         // Post-author name colour per role (UserGroup name : CSS colour). Roles

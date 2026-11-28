@@ -10,14 +10,27 @@
     #board{
       --bd-bg:transparent; --bd-fg:inherit; --bd-post-bg:transparent;
       --bd-border:currentColor; --bd-link:currentColor;
-      --bd-name:#3ea968; --bd-subject:#6f9cf0; --bd-greentext:#7aa53c;
-      --bd-quote:#e0566a; --bd-postlink:#6f9cf0;
+      /* Accent colours mixed with the site's text colour, so they stay
+         readable on a light site theme as on a dark one. */
+      --bd-name:color-mix(in srgb, #3ea968 45%, currentColor);
+      --bd-subject:color-mix(in srgb, #6f9cf0 45%, currentColor);
+      --bd-greentext:color-mix(in srgb, #7aa53c 45%, currentColor);
+      --bd-quote:color-mix(in srgb, #e0566a 45%, currentColor);
+      --bd-postlink:color-mix(in srgb, #6f9cf0 45%, currentColor);
       background:var(--bd-bg); color:var(--bd-fg);
     }
     #board a{text-decoration:none;color:var(--bd-link);}
+    /* Under the site's own theme (no board style) links share the text's colour,
+       so they are underlined to be told apart. */
+    #board:not([class]) a{text-decoration:underline;}
+    #board form.mod-inline{display:inline;}
     #board a:hover{text-decoration:underline;}
     .board-header{border-bottom:1px solid var(--bd-border);margin-bottom:8px;padding-bottom:5px;}
     .board-header h1{margin:3px 0;}
+    /* Under a board style, headings take the style's text colour, not the site theme's,
+       and the site theme's text glows go: on the style's background they blur the text. */
+    #board[class] h1,#board[class] h2{color:inherit;}
+    #board[class],#board[class] *{text-shadow:none;}
     .board-header .tag{font-size:small;vertical-align:middle;}
     .board-banner{display:block;max-width:100%;height:auto;margin:0 0 5px;border:1px solid var(--bd-border);}
     .board-rules{margin:4px 0;border:1px solid var(--bd-border);padding:3px 6px;}
@@ -35,7 +48,7 @@
     .board-form input[type=text],.board-form input[type=password],.board-form textarea,.board-form select{width:100%;box-sizing:border-box;background:transparent;color:inherit;border:1px solid var(--bd-border);padding:2px 4px;}
     /* The comment box is user-resizable (vertical). */
     .board-form textarea{resize:vertical;min-height:4em;}
-    .board-form input[type=file]{color:inherit;}
+    .board-form input[type=file]{color:inherit;background:transparent;}
     .board-form button{background:transparent;color:inherit;border:1px solid var(--bd-border);padding:2px 12px;cursor:pointer;}
     .board-form button:hover{text-decoration:underline;}
     .board-form-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:4px 0;}
@@ -63,10 +76,10 @@
     #board .post-head .name-link{text-decoration:underline;color:inherit;}
     .post-head .tripcode{color:var(--bd-name);font-weight:bold;}
     .post-head .capcode{color:var(--bd-quote);font-weight:bold;}
-    .post-head .verified{color:var(--bd-postlink);font-weight:bold;}
     .post-head .flag{vertical-align:baseline;border:1px solid var(--bd-border);}
     .post-head .poster-id{font-family:monospace;padding:0 5px;}
     .post-head .time,.post-head .no{margin-right:6px;}
+    #board .post-head .no a{text-decoration:underline;}
     .post-head .reply-link{color:var(--bd-postlink);}
     .post-body{white-space:pre-wrap;word-wrap:break-word;line-height:1.35;}
     .post-body .greentext{color:var(--bd-greentext);}
@@ -108,15 +121,19 @@
     .cat-ex{display:block;max-height:80px;overflow:hidden;}
     .board-list{list-style:none;padding:0;}
     .board-list li{padding:4px 0;border-bottom:1px solid var(--bd-border);}
+    /* Links in running text are underlined, so they don't stand out by colour alone. */
+    #board .board-list a{text-decoration:underline;}
     .thread-return{margin:5px 0;}
 
     /* ── Imageboard-only styles (classic themes) ──────────────────────────── */
-    #board.bt-yotsuba{--bd-bg:#ffffee;--bd-fg:#800000;--bd-post-bg:#f0e0d6;--bd-border:#d9bfb7;--bd-link:#0000ee;--bd-name:#117743;--bd-subject:#cc1105;--bd-greentext:#789922;--bd-quote:#dd0000;--bd-postlink:#0000ee;}
-    #board.bt-yotsuba-b{--bd-bg:#eef2ff;--bd-fg:#000000;--bd-post-bg:#d6daf0;--bd-border:#b7c5d9;--bd-link:#34345c;--bd-name:#117743;--bd-subject:#0f0c5d;--bd-greentext:#789922;--bd-quote:#dd0000;--bd-postlink:#34345c;}
-    #board.bt-futaba{--bd-bg:#ffffee;--bd-fg:#800000;--bd-post-bg:transparent;--bd-border:#eeaa88;--bd-link:#0000ee;--bd-name:#117743;--bd-subject:#cc1105;--bd-greentext:#789922;--bd-quote:#dd0000;--bd-postlink:#0000ee;}
-    #board.bt-burichan{--bd-bg:#ffffee;--bd-fg:#000000;--bd-post-bg:transparent;--bd-border:#88aacc;--bd-link:#34345c;--bd-name:#117743;--bd-subject:#0f0c5d;--bd-greentext:#789922;--bd-quote:#dd0000;--bd-postlink:#34345c;}
-    #board.bt-tomorrow{--bd-bg:#1d1f21;--bd-fg:#c5c8c6;--bd-post-bg:#282a2e;--bd-border:#373b41;--bd-link:#81a2be;--bd-name:#b294bb;--bd-subject:#b5bd68;--bd-greentext:#b5bd68;--bd-quote:#cc6666;--bd-postlink:#81a2be;}
-    #board.bt-photon{--bd-bg:#eeeeee;--bd-fg:#333333;--bd-post-bg:#dddddd;--bd-border:#cccccc;--bd-link:#ff6600;--bd-name:#117743;--bd-subject:#cc1105;--bd-greentext:#789922;--bd-quote:#dd0000;--bd-postlink:#ff6600;}
+    /* The classic palettes, each colour nudged darker (lighter on Tomorrow) where
+       it read below 4.5:1 on the style's own backgrounds; the hues are unchanged. */
+    #board.bt-yotsuba{--bd-bg:#ffffee;--bd-fg:#800000;--bd-post-bg:#f0e0d6;--bd-border:#d9bfb7;--bd-link:#0000ee;--bd-name:#107340;--bd-subject:#c71105;--bd-greentext:#546b18;--bd-quote:#cb0000;--bd-postlink:#0000ee;}
+    #board.bt-yotsuba-b{--bd-bg:#eef2ff;--bd-fg:#000000;--bd-post-bg:#d6daf0;--bd-border:#b7c5d9;--bd-link:#34345c;--bd-name:#0f6c3d;--bd-subject:#0f0c5d;--bd-greentext:#4f6516;--bd-quote:#c10000;--bd-postlink:#34345c;}
+    #board.bt-futaba{--bd-bg:#ffffee;--bd-fg:#800000;--bd-post-bg:transparent;--bd-border:#eeaa88;--bd-link:#0000ee;--bd-name:#117743;--bd-subject:#cc1105;--bd-greentext:#617c1c;--bd-quote:#dd0000;--bd-postlink:#0000ee;}
+    #board.bt-burichan{--bd-bg:#ffffee;--bd-fg:#000000;--bd-post-bg:transparent;--bd-border:#88aacc;--bd-link:#34345c;--bd-name:#117743;--bd-subject:#0f0c5d;--bd-greentext:#617c1c;--bd-quote:#dd0000;--bd-postlink:#34345c;}
+    #board.bt-tomorrow{--bd-bg:#1d1f21;--bd-fg:#c5c8c6;--bd-post-bg:#282a2e;--bd-border:#373b41;--bd-link:#81a2be;--bd-name:#b294bb;--bd-subject:#b5bd68;--bd-greentext:#b5bd68;--bd-quote:#d27979;--bd-postlink:#81a2be;}
+    #board.bt-photon{--bd-bg:#eeeeee;--bd-fg:#333333;--bd-post-bg:#dddddd;--bd-border:#cccccc;--bd-link:#a34100;--bd-name:#106e3e;--bd-subject:#c01005;--bd-greentext:#516717;--bd-quote:#c30000;--bd-postlink:#a34100;}
     </style>
 
     {{#has_styles}}<div class="board-styles">{{lbl_style}}: {{#board_styles}}<a href="{{url}}"{{#cur}} class="cur"{{/cur}}>{{label}}</a> {{/board_styles}}</div>{{/has_styles}}
@@ -126,7 +143,7 @@
     <div class="board-header"><h1>{{lbl_watched_heading}}</h1></div>
     <ul class="board-list">
         {{#watched}}<li><strong>{{new_badge}}</strong><a href="{{thread_url}}">{{label}}</a>
-            <form class="mod-inline" method="post" action="{{watch_action}}"><input type="hidden" name="prg_id" value="{{watch_prg}}"><input type="hidden" name="_csrf" value="{{watch_csrf}}"><input type="hidden" name="thread" value="{{thread_id}}"><input type="hidden" name="unwatch" value="1"><input type="hidden" name="ret" value="index"><button type="submit">{{lbl_unwatch}}</button></form>
+            <form class="mod-inline" method="post" action="{{watch_action}}"><input type="hidden" name="prg_id" value="{{watch_prg}}"><input type="hidden" name="_csrf" value="{{watch_csrf}}"><input type="hidden" name="action" value="watch"><input type="hidden" name="thread" value="{{thread_id}}"><input type="hidden" name="unwatch" value="1"><input type="hidden" name="ret" value="index"><button type="submit">{{lbl_unwatch}}</button></form>
         </li>{{/watched}}
     </ul>
     {{/has_watched}}
@@ -151,7 +168,7 @@
         <input type="hidden" name="prg_id" value="{{prg_id}}">
         <input type="hidden" name="_csrf" value="{{csrf_token}}">
         {{#is_reply}}<input type="hidden" name="thread" value="{{thread_id}}">{{/is_reply}}
-        <h3>{{#is_reply}}{{lbl_reply_title}}{{/is_reply}}{{^is_reply}}{{lbl_new_thread}}{{/is_reply}}</h3>
+        <h2>{{#is_reply}}{{lbl_reply_title}}{{/is_reply}}{{^is_reply}}{{lbl_new_thread}}{{/is_reply}}</h2>
         {{#post_as_user}}
         <p class="board-identity">{{lbl_posting_as}} <strong>{{user_display_name}}</strong></p>
         <p class="board-form-row"><label><input type="checkbox" name="anon" value="1"> {{lbl_post_anon}}</label></p>
@@ -164,11 +181,10 @@
         <p><textarea name="comment" rows="5" maxlength="{{max_len}}" placeholder="{{lbl_comment}}">{{comment_prefill}}</textarea></p>
         <p class="board-form-row">
             <label>{{lbl_image}} <input type="file" name="image" accept="{{file_accept}}"></label>
-            {{#extra_files}}<label><input type="file" name="{{name}}"></label>{{/extra_files}}
+            {{#extra_files}}<label>{{label}} <input type="file" name="{{name}}" accept="{{file_accept}}"></label>{{/extra_files}}
             <label><input type="checkbox" name="spoiler" value="1"> {{lbl_spoiler_image}}</label>
             <label><input type="checkbox" name="sage" value="1"> {{lbl_sage}}</label>
             {{#can_capcode}}<label><input type="checkbox" name="capcode" value="1"> {{lbl_post_with_capcode}}</label>{{/can_capcode}}
-            {{#can_verified}}<label><input type="checkbox" name="verified" value="1"> {{lbl_post_verified}}</label>{{/can_verified}}
         </p>
         {{#flags_enabled}}
         <p><label>{{lbl_flag}} <select name="flag"><option value="">{{lbl_no_flag}}</option>{{#flag_options}}<option value="{{code}}">{{name}}</option>{{/flag_options}}</select></label></p>
@@ -191,10 +207,9 @@
     {{/is_catalog}}
 
     {{#is_thread}}
-        {{#live_on}}<meta http-equiv="refresh" content="{{live_refresh}}; url={{live_url}}">{{/live_on}}
-        <p class="thread-return"><a href="{{index_url}}">{{lbl_return}}</a> · <a href="{{catalog_url}}">{{lbl_catalog}}</a> · <a href="{{live_toggle_url}}">{{live_toggle_label}}</a>
-        {{#can_watch}} · <form class="mod-inline" method="post" action="{{watch_form_action}}"><input type="hidden" name="prg_id" value="{{watch_prg_id}}"><input type="hidden" name="_csrf" value="{{watch_csrf}}"><input type="hidden" name="thread" value="{{thread_id}}">{{#is_watching}}<input type="hidden" name="unwatch" value="1">{{/is_watching}}<button type="submit">{{watch_label}}</button></form>{{/can_watch}}
-        </p>
+        <div class="thread-return"><a href="{{index_url}}">{{lbl_return}}</a> · <a href="{{catalog_url}}">{{lbl_catalog}}</a> · <a href="{{live_toggle_url}}">{{live_toggle_label}}</a>
+        {{#can_watch}} · <form class="mod-inline" method="post" action="{{watch_form_action}}"><input type="hidden" name="prg_id" value="{{watch_prg_id}}"><input type="hidden" name="_csrf" value="{{watch_csrf}}"><input type="hidden" name="action" value="watch"><input type="hidden" name="thread" value="{{thread_id}}">{{#is_watching}}<input type="hidden" name="unwatch" value="1">{{/is_watching}}<button type="submit">{{watch_label}}</button></form>{{/can_watch}}
+        </div>
         {{#thread_locked}}<p><span class="tag">{{lbl_locked}}</span></p>{{/thread_locked}}
         {{&posts_html}}
         <a id="bottom"></a>
@@ -205,12 +220,14 @@
         <form class="board-form" method="post" action="{{del_form_action}}">
             <input type="hidden" name="prg_id" value="{{del_prg_id}}">
             <input type="hidden" name="_csrf" value="{{del_csrf}}">
+            <input type="hidden" name="action" value="delete_own">
             <input type="hidden" name="no" value="{{del_no}}">
-            <p><label>{{lbl_password}} <input type="password" name="password" maxlength="64" autocomplete="off"></label></p>
-            <p class="board-hint"><small>{{lbl_delete_hint}}</small></p>
+            <p class="board-hint">{{lbl_delete_hint}}</p>
+            {{#del_is_op}}<p class="board-hint"><strong>{{lbl_delete_op}}</strong></p>{{/del_is_op}}
+            {{^del_by_account}}<p><label>{{lbl_password}} <input type="password" name="password" maxlength="64" autocomplete="off" required></label></p>{{/del_by_account}}
             <p><button type="submit">{{lbl_delete_link}}</button></p>
         </form>
-        <p><a href="{{index_url}}">{{lbl_return}}</a></p>
+        <p><a href="{{del_thread_url}}">{{lbl_back_to_post}}</a> · <a href="{{index_url}}">{{lbl_return}}</a></p>
     {{/is_delete}}
     {{/is_board_list}}
 </div>

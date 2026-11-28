@@ -27,6 +27,7 @@ return [
     'admin.config.imageboard.field.threads_per_page'    => 'Threads per index page',
     'admin.config.imageboard.field.preview_replies'     => 'Preview replies per thread',
     'admin.config.imageboard.field.role_colors'         => 'Poster name colours by role',
+    'admin.config.imageboard.field.live_refresh_secs'   => 'Thread auto-refresh interval (seconds)',
     'admin.config.imageboard.hint.upload_max_pixels'    => 'Rejects decompression bombs before the image is decoded. 16000000 ≈ 4000×4000.',
     'admin.config.imageboard.hint.role_colors'          => 'ROLE:colour pairs, comma-separated (e.g. ADMIN:red,MOD:purple,USER:white). Colours are CSS names or #hex. Roles match by name — add a pair for any custom role; unlisted roles keep the theme default.',
     'admin.config.imageboard.hint.allow_authenticated_posts' => 'When on, logged-in users post under their account without a captcha and may opt into anonymity per post. When off, everyone posts as a guest (captcha per the setting above).',

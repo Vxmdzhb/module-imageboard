@@ -19,7 +19,7 @@ enum ImageboardPermission: string implements Permission
 
     case VIEW         = 'board.view';
     case POST         = 'board.post';
-    case DELETE_OWN   = 'board.delete.own';
+    case DELETE_OWN   = 'board.delete.own';  // delete your own post (by account or its password)
     case MODERATE     = 'board.moderate';  // delete/ban/sticky/lock on any board
     case ADMIN        = 'board.admin';  // create/configure/delete boards
     case ADMIN_CONFIG = 'admin.config.imageboard';  // global imageboard defaults

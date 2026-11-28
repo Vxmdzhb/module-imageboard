@@ -188,6 +188,86 @@ final class PostService
         return Result::ok($pid);
     }
 
+    // ── Deleting ─────────────────────────────────────────────────────────────
+
+    /**
+     * Delete one post and keep its thread's counters right: only a reply
+     * counts against reply_count (the OP is not a reply), and each of its
+     * files against image_count. The files are shredded first, while the post
+     * id still finds them (the row cascade drops board_image, not the files).
+     *
+     * @param array<string,mixed> $post a PostRepository row
+     * @return Result<bool>
+     */
+    public function removePost(array $post): Result
+    {
+        $pid    = $this->intOf($post, 'id');
+        $tid    = $this->intOf($post, 'thread_id');
+        $images = count($this->images->forPosts([$pid])[$pid] ?? []);
+        $this->images->deleteFilesForPosts([$pid]);
+        $deleted = $this->posts->delete($pid);
+        if (!$deleted->isOk()) {
+            return $deleted;
+        }
+        return $this->threads->adjustCounts($tid, $this->boolOf($post, 'is_op') ? 0 : -1, -$images);
+    }
+
+    /**
+     * Delete a thread with all its posts, shredding their files first.
+     *
+     * @return Result<bool>
+     */
+    public function removeThread(int $threadId): Result
+    {
+        $postsR = $this->posts->forThread($threadId);
+        if ($postsR->isOk()) {
+            $pids = [];
+            foreach ($postsR->unwrap() as $p) {
+                $pid = $this->intOf($p, 'id');
+                if ($pid > 0) {
+                    $pids[] = $pid;
+                }
+            }
+            $this->images->deleteFilesForPosts($pids);
+        }
+        return $this->threads->delete($threadId);
+    }
+
+    /**
+     * Whether the poster may delete their own post: it was made under their
+     * account, or the password matches the one set when posting.
+     *
+     * @param array<string,mixed> $post a PostRepository row
+     */
+    public function ownsPost(array $post, ?string $hexUserId, string $password): bool
+    {
+        $owner = $this->strOf($post, 'user_id');
+        if ($hexUserId !== null && $hexUserId !== '' && $owner !== '' && hash_equals($owner, $hexUserId)) {
+            return true;
+        }
+        if ($password === '') {
+            return false;
+        }
+        $found = $this->posts->deletePasswordHash($this->intOf($post, 'id'));
+        $hash  = $found->isOk() ? $found->unwrap() : '';
+        return $hash !== '' && password_verify($password, $hash);
+    }
+
+    /**
+     * Delete a post its poster asked to delete. Deleting the opening post
+     * deletes the thread, as the thread cannot stand without it.
+     *
+     * @param array<string,mixed> $post a PostRepository row
+     * @return Result<bool> true when the whole thread went
+     */
+    public function deleteOwn(array $post): Result
+    {
+        if ($this->boolOf($post, 'is_op')) {
+            return $this->removeThread($this->intOf($post, 'thread_id'))->map(static fn (): bool => true);
+        }
+        return $this->removePost($post)->map(static fn (): bool => false);
+    }
+
     /** @param array<string,mixed> $board */
     private function draft(int $threadId, int $boardId, int $no, bool $isOp, string $body, string $html, SubmittedPost $s, array $board): PostDraft
     {

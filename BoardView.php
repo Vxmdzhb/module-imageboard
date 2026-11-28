@@ -166,6 +166,10 @@ final class BoardView
         if ($threadUrl !== null && $threadUrl !== '') {
             $h .= ' <a class="reply-link" href="' . $this->e($threadUrl) . '">[' . $this->e($this->t->t('board.reply')) . ']</a>';
         }
+        $deleteUrl = $this->str($post['delete_url'] ?? null);
+        if ($deleteUrl !== '') {
+            $h .= ' <a class="delete-link" href="' . $this->e($deleteUrl) . '">[' . $this->e($this->t->t('board.delete')) . ']</a>';
+        }
         $h .= '</p>';
 
         // body_html is already sanitized by PostRenderer — emitted raw.

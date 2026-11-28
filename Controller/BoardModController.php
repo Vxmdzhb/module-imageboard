@@ -15,7 +15,7 @@ use AstrX\Imageboard\BoardNav;
 use AstrX\Imageboard\BoardRepository;
 use AstrX\Imageboard\ImageBlockRepository;
 use AstrX\Imageboard\ImageRepository;
-use AstrX\Imageboard\ImageService;
+use AstrX\Imageboard\PostService;
 use AstrX\Imageboard\PostRepository;
 use AstrX\Imageboard\ReportRepository;
 use AstrX\Imageboard\ThreadRepository;
@@ -76,13 +76,13 @@ final class BoardModController extends AbstractController
         private readonly ThreadRepository       $threads,
         private readonly PostRepository         $posts,
         private readonly ImageRepository        $images,
-        private readonly ImageService           $imageService,
         private readonly ReportRepository       $reports,
         private readonly BanRepository          $bans,
         private readonly ImageBlockRepository   $blocks,
         private readonly BoardModRepository     $mods,
         private readonly UserRepository         $users,
         private readonly AuditLogger            $audit,
+        private readonly PostService            $postService,
         private readonly PDO                    $pdo,
         private readonly BoardNav               $nav,
     ) {
@@ -98,12 +98,10 @@ final class BoardModController extends AbstractController
         $bR    = $this->boards->bySlug($slug);
         $board = $bR->isOk() ? $bR->unwrap() : null;
         if (!is_array($board)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
-        $this->ctx->set('board_nav_show', true);
-        $this->ctx->set('board_top_nav', $this->nav->topNav(self::mStr($board, 'slug')));
+        $this->nav->apply($this->ctx, self::mStr($board, 'slug'));
         $this->setCommon($board);
 
         // PRG replay of a posted mod form.
@@ -121,15 +119,13 @@ final class BoardModController extends AbstractController
         $reportNo = self::queryInt($this->request, 'report');
         if ($reportNo > 0) {
             if ($this->gate->cannot(ImageboardPermission::POST)) {
-                http_response_code(404);
-                exit;
+                return $this->notFound();
             }
             return $this->viewReportForm($board, $reportNo);
         }
 
         if ($this->gate->cannot(ImageboardPermission::MODERATE)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $postNo = self::queryInt($this->request, 'post');
@@ -264,8 +260,7 @@ final class BoardModController extends AbstractController
     private function viewStaff(array $board): Result
     {
         if ($this->gate->cannot(ImageboardPermission::ADMIN)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
         $bid  = self::mInt($board, 'id');
         $slug = self::mStr($board, 'slug');
@@ -293,8 +288,7 @@ final class BoardModController extends AbstractController
     private function viewSettings(array $board): Result
     {
         if ($this->gate->cannot(ImageboardPermission::ADMIN)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
         $slug = self::mStr($board, 'slug');
         $this->ctx->set('is_settings', true);
@@ -380,8 +374,7 @@ final class BoardModController extends AbstractController
         $pR   = $this->posts->byBoardNo($bid, $no);
         $post = $pR->isOk() ? $pR->unwrap() : null;
         if (!is_array($post)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
         $this->ctx->set('is_report_form', true);
         $this->seedForm($this->urlGen->withParams($this->modBase($slug), ['report' => $no]));
@@ -641,18 +634,7 @@ final class BoardModController extends AbstractController
         $threadId = self::mInt($posted, 'thread_id');
 
         if ($this->lookupBoardThread($bid, $threadId) !== null) {
-            // Shred the files first: the row cascade removes board_image rows but
-            // not the blobs, so unlink them while we still have the post ids.
-            $postsR = $this->posts->forThread($threadId);
-            if ($postsR->isOk()) {
-                $pids = [];
-                foreach ($postsR->unwrap() as $p) {
-                    $pid = self::mInt($p, 'id');
-                    if ($pid > 0) { $pids[] = $pid; }
-                }
-                $this->imageService->deleteFilesForPosts($pids);
-            }
-            $this->threads->delete($threadId)->drainTo($this->collector);
+            $this->postService->removeThread($threadId)->drainTo($this->collector);
             $this->audit->log('board.delete_thread', 'board:' . $slug, 'thread #' . $threadId);
         }
         return $this->modBase($slug);
@@ -812,24 +794,13 @@ final class BoardModController extends AbstractController
     }
 
     /**
-     * Delete a post and keep its thread's counters consistent: only a reply
-     * decrements reply_count (the OP is not a reply), and every image on the
-     * post decrements image_count.
+     * Delete a post and keep its thread's counters consistent (PostService).
      *
      * @param array<string,mixed> $post
      */
     private function deletePostWithCounts(array $post): void
     {
-        $pid = self::mInt($post, 'id');
-        $tid = self::mInt($post, 'thread_id');
-        $imgCount = count($this->postImages($pid));
-
-        // Shred the post's image files before the row cascade drops board_image.
-        $this->imageService->deleteFilesForPosts([$pid]);
-        $this->posts->delete($pid)->drainTo($this->collector);
-        $this->threads
-            ->adjustCounts($tid, self::mBool($post, 'is_op') ? 0 : -1, -$imgCount)
-            ->drainTo($this->collector);
+        $this->postService->removePost($post)->drainTo($this->collector);
     }
 
     /**
@@ -996,6 +967,14 @@ final class BoardModController extends AbstractController
         // stack and returns to the board, so a Back entry is redundant.
         $this->ctx->set('board_mod_nav',     $modNav);
         $this->ctx->set('has_board_mod_nav', true);
+        // The window title names the board and the section shown.
+        $section = '';
+        foreach ($modNav as $item) {
+            if ($item['highlight']) {
+                $section = $item['name'];
+            }
+        }
+        $this->ctx->set('title', '/' . $slug . '/ — ' . $this->t->t('board.manage') . ($section !== '' ? ' — ' . $section : ''));
 
         // Board default menu (Index / Catalog / Search / Feed / Manage) — also
         // shown on the mod page so the mod sections read as an ADDITIONAL bar,

@@ -18,6 +18,8 @@ use AstrX\Imageboard\PostRepository;
 use AstrX\Imageboard\PostService;
 use AstrX\Imageboard\SubmittedPost;
 use AstrX\Imageboard\ThreadRepository;
+use AstrX\Imageboard\WatchRepository;
+use AstrX\User\Ban\SiteBans;
 use AstrX\Captcha\CaptchaService;
 use AstrX\Imageboard\Diagnostic\ImageboardPostDiagnostic;
 use AstrX\Result\DiagnosticLevel;
@@ -38,9 +40,11 @@ use AstrX\Imageboard\ImageboardPermission;
  * that renders three views chosen from the URL tail:
  *   /board/<slug>              → index (threads with preview replies)
  *   /board/<slug>/catalog      → catalog grid
- *   /board/<slug>/thread/<id>  → a single thread
- * plus PRG-backed posting (new thread on the index, replies in a thread). No
- * board slug → a board list. All views work with JavaScript disabled.
+ *   /board/<slug>/thread/<id>  → a single thread (…/live/1: reloads itself)
+ *   /board/<slug>/delete/<no>  → delete your own post (password or account)
+ * plus PRG-backed posting (new thread on the index, replies in a thread) and
+ * watching threads. No board slug → a board list (and your watched threads).
+ * All views work with JavaScript disabled.
  */
 final class BoardController extends AbstractController implements ReadsPathSegments
 {
@@ -60,6 +64,12 @@ final class BoardController extends AbstractController implements ReadsPathSegme
      * @var array<int,list<int>>
      */
     private array $backlinksByNo = [];
+
+    /** The board form's CSRF token for this page (one per form id, so shared by its forms). */
+    private ?string $formToken = null;
+
+    /** @var array<string,mixed>|null the board being shown (set by setHeader()) */
+    private ?array $currentBoard = null;
 
     public function __construct(
         \AstrX\Result\DiagnosticsCollector      $collector,
@@ -83,6 +93,8 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         private readonly BoardNav               $nav,
         private readonly BanRepository          $bans,
         private readonly FlashBag               $flash,
+        private readonly WatchRepository        $watches,
+        private readonly SiteBans               $siteBans,
     ) {
         parent::__construct($collector);
     }
@@ -126,6 +138,13 @@ final class BoardController extends AbstractController implements ReadsPathSegme
     /** The imageboard-only "styles" (classic themes), applied on top of the site theme. */
     private const STYLES = ['yotsuba', 'yotsuba-b', 'futaba', 'burichan', 'tomorrow', 'photon'];
 
+    /** The name/value parameters the board reads after its positions. */
+    private const array PATH_PARAMS = ['style', 'quote', 'live'];
+
+    /** Wrong delete passwords allowed per session in DELETE_WINDOW seconds. */
+    private const int DELETE_TRIES  = 5;
+    private const int DELETE_WINDOW = 600;
+
     /** @var array{0: list<string>, 1: array<string, string>}|null positions, then name/value pairs */
     private ?array $path = null;
 
@@ -146,7 +165,7 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         if (isset($tail[0]) && is_array($this->boards->bySlug($tail[0])->valueOr(null))) {
             $positions = match ($tail[1] ?? '') {
                 'catalog' => 2,
-                'thread'  => 3,
+                'thread', 'delete' => 3,
                 default   => 1,
             };
         }
@@ -154,6 +173,22 @@ final class BoardController extends AbstractController implements ReadsPathSegme
             array_slice($tail, 0, $positions),
             PathParameters::parse(array_slice($tail, $positions)),
         ];
+    }
+
+    /**
+     * Whether the path after the board's own positions holds nothing but the
+     * board's parameters, so /board/nosuchboard or /board/b/nonsense is a
+     * missing page rather than the list or the board.
+     */
+    private function onlyBoardParams(): bool
+    {
+        $tail = $this->currentUrl->tail();
+        $rest = array_slice($tail, count($this->path()[0]));
+        $pairs = PathParameters::parse($rest);
+        if (count($pairs) * 2 !== count($rest)) {
+            return false;
+        }
+        return array_diff(array_keys($pairs), self::PATH_PARAMS) === [];
     }
 
     /** A parameter from the path pairs, or the query string. */
@@ -212,24 +247,29 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         $this->t->load('Imageboard');
 
         if ($this->gate->cannot(ImageboardPermission::VIEW)) {
-            http_response_code(404);
-            exit;
+            return $this->notFound();
         }
 
         $this->setupStyle();
 
-        $slug  = self::str($this->currentUrl->tailSegment(0));
-        $bR    = $this->boards->bySlug($slug);
-        $board = $bR->isOk() ? $bR->unwrap() : null;
-        // Board navbars join the site header nav stack (partials/board_nav.html);
-        // this flag switches them on for imageboard pages only.
-        $this->ctx->set('board_nav_show', true);
+        [$positions] = $this->path();
+        $slug  = $positions[0] ?? '';
+        $bR    = $slug !== '' ? $this->boards->bySlug($slug) : null;
+        $board = $bR !== null && $bR->isOk() ? $bR->unwrap() : null;
         if (!is_array($board)) {
+            // Anything after the page that is neither a board nor the board's
+            // own parameters (/board/nosuchboard) is a missing page, not the list.
+            if (!$this->onlyBoardParams()) {
+                return $this->notFound();
+            }
             // Imageboard-wide navbar (Boards home + Overboard + every board).
-            $this->ctx->set('board_top_nav', $this->nav->topNav('home'));
+            $this->nav->apply($this->ctx, 'home');
             return $this->renderBoardList();
         }
-        $this->ctx->set('board_top_nav', $this->nav->topNav(self::mStr($board, 'slug')));
+        if (!$this->onlyBoardParams()) {
+            return $this->notFound();
+        }
+        $this->nav->apply($this->ctx, self::mStr($board, 'slug'));
 
         // PRG replay of a posted form.
         $prgToken = $this->request->query()->get($this->prg->tokenQueryKey());
@@ -245,6 +285,9 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         }
         if ($action === 'thread') {
             return $this->renderThread($board, self::int($this->currentUrl->tailSegment(2)));
+        }
+        if ($action === 'delete') {
+            return $this->renderDelete($board, self::int($this->currentUrl->tailSegment(2)));
         }
         return $this->renderIndex($board);
     }
@@ -403,14 +446,19 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         $thR    = $this->threads->byId($tid);
         $thread = $thR->isOk() ? $thR->unwrap() : null;
         if (!is_array($thread) || self::mInt($thread, 'board_id') !== $bid) {
-            return $this->renderIndex($board);
+            return $this->notFound();
         }
         $this->setHeader($board, 'thread');
         $this->setPostForm($board, $this->threadUrl($slug, $tid), true);
         $this->ctx->set('is_thread', true);
         $this->ctx->set('thread_id', $tid);
         $this->ctx->set('thread_subject', self::mStr($thread, 'subject'));
+        $this->ctx->set('title', '/' . $slug . '/ — ' . (self::mStr($thread, 'subject') !== ''
+            ? self::mStr($thread, 'subject')
+            : $this->t->t('board.thread_title', ['id' => $tid])));
         $this->ctx->set('thread_locked', self::mBool($thread, 'locked'));
+        $this->setWatch($tid, self::mInt($thread, 'reply_count'), $this->threadUrl($slug, $tid));
+        $this->setLive($slug, $tid);
 
         $pr       = $this->posts->forThread($tid);
         $postRows = $pr->isOk() ? $pr->unwrap() : [];
@@ -458,8 +506,146 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         }
         $this->ctx->set('boards', $list);
         $this->ctx->set('has_boards', $list !== []);
+        $this->setWatchedList();
         $this->setLabels();
         return $this->ok();
+    }
+
+    /**
+     * The page to delete your own post: a password box, or for a post made
+     * under your account, just the button.
+     *
+     * @param array<string,mixed> $board
+     * @return Result<mixed>
+     */
+    private function renderDelete(array $board, int $no): Result
+    {
+        $slug = self::mStr($board, 'slug');
+        $post = $this->postByNo($board, $no);
+        if ($this->gate->cannot(ImageboardPermission::DELETE_OWN) || $post === null) {
+            return $this->notFound();
+        }
+        $this->setHeader($board);
+        $deleteUrl = $this->deleteUrl($slug, $no);
+        $byAccount = $this->ownedByAccount($post);
+        $this->ctx->set('is_delete',       true);
+        $this->ctx->set('title',           '/' . $slug . '/ — ' . $this->t->t('board.delete_title'));
+        $this->ctx->set('del_no',          $no);
+        $this->ctx->set('del_by_account',  $byAccount);
+        $this->ctx->set('del_form_action', $deleteUrl);
+        $this->ctx->set('del_prg_id',      $this->prg->createId($deleteUrl));
+        $this->ctx->set('del_csrf',        $this->formToken());
+        $this->ctx->set('del_thread_url',  $this->threadUrl($slug, self::mInt($post, 'thread_id')) . '#p' . $no);
+        $this->ctx->set('lbl_delete_hint', $this->t->t($byAccount ? 'board.delete_hint_account' : 'board.delete_hint'));
+        $this->ctx->set('del_is_op',       self::mBool($post, 'is_op'));
+        $this->ctx->set('lbl_delete_op',   $this->t->t('board.delete_hint_op'));
+        $this->ctx->set('lbl_back_to_post', $this->t->t('board.back_to_post'));
+        $this->setLabels();
+        return $this->ok();
+    }
+
+    /**
+     * A post of this board by its number, or null.
+     *
+     * @param array<string,mixed> $board
+     * @return array<string,mixed>|null
+     */
+    private function postByNo(array $board, int $no): ?array
+    {
+        if ($no <= 0) {
+            return null;
+        }
+        $found = $this->posts->byBoardNo(self::mInt($board, 'id'), $no)->drainTo($this->collector);
+        return $found->isOk() ? $found->unwrap() : null;
+    }
+
+    /**
+     * The CSRF token for the board's forms on this page. The handler keeps one
+     * token per form id, so every form on the page (posting, watching) must
+     * carry the same one: a second generate() would void the first.
+     */
+    private function formToken(): string
+    {
+        return $this->formToken ??= $this->csrf->generate(self::FORM);
+    }
+
+    /** @param array<string,mixed> $post */
+    private function ownedByAccount(array $post): bool
+    {
+        $owner = self::mStr($post, 'user_id');
+        return $owner !== '' && $this->session->isLoggedIn() && hash_equals($owner, $this->session->userId());
+    }
+
+    /**
+     * Watching (members): the button on a thread, and reading the thread marks
+     * its replies as seen.
+     */
+    private function setWatch(int $tid, int $replyCount, string $threadUrl): void
+    {
+        $canWatch = $this->session->isLoggedIn();
+        $watching = false;
+        if ($canWatch) {
+            $uid      = $this->session->userId();
+            $found    = $this->watches->isWatching($uid, $tid)->drainTo($this->collector);
+            $watching = $found->isOk() && $found->unwrap();
+            if ($watching) {
+                $this->watches->seen($uid, $tid, $replyCount)->drainTo($this->collector);
+            }
+        }
+        $this->ctx->set('can_watch',         $canWatch);
+        $this->ctx->set('is_watching',       $watching);
+        $this->ctx->set('watch_label',       $this->t->t($watching ? 'board.unwatch' : 'board.watch'));
+        $this->ctx->set('watch_form_action', $threadUrl);
+        $this->ctx->set('watch_prg_id',      $canWatch ? $this->prg->createId($threadUrl) : '');
+        $this->ctx->set('watch_csrf',        $canWatch ? $this->formToken() : '');
+    }
+
+    /** The board list's "watched threads", with the replies since each was last read. */
+    private function setWatchedList(): void
+    {
+        if (!$this->session->isLoggedIn()) {
+            $this->ctx->set('has_watched', false);
+            return;
+        }
+        $found = $this->watches->listFor($this->session->userId())->drainTo($this->collector);
+        $rows  = $found->isOk() ? $found->unwrap() : [];
+        $list  = [];
+        $csrf  = $rows !== [] ? $this->formToken() : '';
+        foreach ($rows as $row) {
+            $url    = $this->threadUrl($row['slug'], $row['thread_id']);
+            $label  = '/' . $row['slug'] . '/ — ' . ($row['subject'] !== '' ? $row['subject'] : 'No.' . $row['op_no']);
+            $list[] = [
+                'thread_id'    => $row['thread_id'],
+                'thread_url'   => $url,
+                'label'        => $label,
+                'new_badge'    => $row['new_replies'] > 0
+                    ? $this->t->t('board.new_replies', ['count' => $row['new_replies']]) . ' '
+                    : '',
+                'watch_action' => $url,
+                'watch_prg'    => $this->prg->createId($url),
+                'watch_csrf'   => $csrf,
+            ];
+        }
+        $this->ctx->set('watched',     $list);
+        $this->ctx->set('has_watched', $list !== []);
+    }
+
+    /**
+     * Auto-refresh: …/live/1 on a thread reloads it every live_refresh_secs
+     * (a Refresh header, so it works without JavaScript), landing at the
+     * bottom where new replies appear.
+     */
+    private function setLive(string $slug, int $tid): void
+    {
+        $live = $this->param('live') === '1';
+        $on   = $this->threadUrl($slug, $tid, ['live' => 1]);
+        if ($live) {
+            header('Refresh: ' . $this->config->liveRefreshSecs() . '; url=' . $on . '#bottom');
+        }
+        $this->ctx->set('live_on',           $live);
+        $this->ctx->set('live_toggle_url',   $live ? $this->threadUrl($slug, $tid) : $on . '#bottom');
+        $this->ctx->set('live_toggle_label', $this->t->t($live ? 'board.live_stop' : 'board.live_start',
+            ['secs' => $this->config->liveRefreshSecs()]));
     }
 
     // ── POST (PRG) ────────────────────────────────────────────────────────────
@@ -481,6 +667,14 @@ final class BoardController extends AbstractController implements ReadsPathSegme
             $csrf->drainTo($this->collector);
             return $backUrl;
         }
+        // Watching a thread, and deleting your own post, share the board's form token.
+        $action = self::mStr($posted, 'action');
+        if ($action === 'watch') {
+            return $this->processWatch($slug, $threadId, $posted);
+        }
+        if ($action === 'delete_own') {
+            return $this->processDeleteOwn($board, $posted);
+        }
         if ($this->gate->cannot(ImageboardPermission::POST)) {
             return $this->indexUrl($slug);
         }
@@ -499,7 +693,7 @@ final class BoardController extends AbstractController implements ReadsPathSegme
             }
         }
 
-        $ip        = $this->packedIp();
+        $ip        = $this->request->packedIp();
         $posterKey = $ip !== null ? hash('sha256', $ip) : '';
 
         // Ban enforcement: reject a banned poster before any post is created.
@@ -509,13 +703,20 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         // dodged by posting anonymously or on the onion default. A global or
         // this-board ban, on the account OR the IP/CIDR, blocks the post.
         $banUid = $this->session->isLoggedIn() ? $this->session->userId() : null;
-        // Don't IP-match a loopback/shared REMOTE_ADDR (mirrors the cooldown guard):
-        // on a Tor/proxied deployment every visitor shares it, so IP-matching a ban
-        // would otherwise block ALL posting site-wide once one poster's IP is banned.
-        $banIp  = ($ip !== null && !self::isLoopback($ip)) ? $ip : null;
+        // Don't IP-match a shared address (loopback, a Unix socket, the configured
+        // shared_addresses; mirrors the cooldown guard): on a Tor/proxied
+        // deployment every visitor shares it, so IP-matching a ban would block ALL
+        // posting site-wide once one poster's IP is banned.
+        $shared = $this->siteBans->isSharedAddress($this->request->ip());
+        $banIp  = ($ip !== null && !$shared) ? $ip : null;
         $banR   = $this->bans->findActiveFor($banUid, $banIp, $bid);
         if ($banR->isOk() && $banR->unwrap() !== null) {
             $this->flash->set('error', $this->t->t('board.error.banned'));
+            return $backUrl;
+        }
+        // A site ban (Admin > Banlist) keeps the address off the boards too
+        // (a banned account is logged out before it gets here).
+        if ($this->siteBans->report($this->siteBans->forAddress($this->request->ip()), $this->collector)) {
             return $backUrl;
         }
 
@@ -593,6 +794,77 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         return $this->indexUrl($slug);
     }
 
+    /**
+     * Watch or stop watching a thread (members only).
+     *
+     * @param array<string,mixed> $posted
+     * @return string redirect URL
+     */
+    private function processWatch(string $slug, int $threadId, array $posted): string
+    {
+        $back = self::mStr($posted, 'ret') === 'index'
+            ? $this->urlGen->toPage($this->t->t('WORDING_BOARD'))
+            : $this->threadUrl($slug, $threadId);
+        $found  = $threadId > 0 ? $this->threads->byId($threadId)->drainTo($this->collector) : null;
+        $thread = $found !== null && $found->isOk() ? $found->unwrap() : null;
+        if (!$this->session->isLoggedIn() || $thread === null) {
+            return $back;
+        }
+        $uid = $this->session->userId();
+        if (self::mBool($posted, 'unwatch')) {
+            $this->watches->unwatch($uid, $threadId)->drainTo($this->collector);
+            $this->flash->set('success', $this->t->t('board.unwatched'));
+        } else {
+            $this->watches->watch($uid, $threadId, self::mInt($thread, 'reply_count'))->drainTo($this->collector);
+            $this->flash->set('success', $this->t->t('board.watched'));
+        }
+        return $back;
+    }
+
+    /**
+     * Delete your own post: one made under your account, or one whose
+     * password you know. Wrong passwords are limited per session.
+     *
+     * @param array<string,mixed> $board
+     * @param array<string,mixed> $posted
+     * @return string redirect URL
+     */
+    private function processDeleteOwn(array $board, array $posted): string
+    {
+        $slug = self::mStr($board, 'slug');
+        $no   = self::mInt($posted, 'no');
+        $post = $this->postByNo($board, $no);
+        if ($this->gate->cannot(ImageboardPermission::DELETE_OWN) || $post === null) {
+            return $this->indexUrl($slug);
+        }
+        $retry = $this->deleteUrl($slug, $no);
+
+        $tries = $_SESSION['board_delete_tries'] ?? [];
+        $tries = array_values(array_filter(is_array($tries) ? $tries : [],
+            static fn (mixed $t): bool => is_int($t) && $t > time() - self::DELETE_WINDOW));
+        if (count($tries) >= self::DELETE_TRIES) {
+            $this->flash->set('error', $this->t->t('board.delete_too_many'));
+            return $retry;
+        }
+
+        $uid = $this->session->isLoggedIn() ? $this->session->userId() : null;
+        if (!$this->postService->ownsPost($post, $uid, self::mStr($posted, 'password'))) {
+            $tries[] = time();
+            $_SESSION['board_delete_tries'] = $tries;
+            $this->flash->set('error', $this->t->t('board.delete_wrong_password'));
+            return $retry;
+        }
+
+        $result = $this->postService->deleteOwn($post)->drainTo($this->collector);
+        if (!$result->isOk()) {
+            return $retry;
+        }
+        $this->flash->set('success', $this->t->t('board.deleted_own'));
+        return $result->unwrap()
+            ? $this->indexUrl($slug)
+            : $this->threadUrl($slug, self::mInt($post, 'thread_id'));
+    }
+
     // ── Anti-automation ───────────────────────────────────────────────────────
 
     /** Generate + expose a captcha for the post form when guest captcha is on. */
@@ -641,7 +913,7 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         if ($lastTs > 0 && (time() - $lastTs) < $cooldown) {
             return true;
         }
-        if ($this->config->storePosterIp() && $ip !== null && $posterKey !== '' && !self::isLoopback($ip)) {
+        if ($this->config->storePosterIp() && $ip !== null && $posterKey !== '' && !$this->siteBans->isSharedAddress($this->request->ip())) {
             $r     = $this->posts->lastPostAtByPosterKey($boardId, $posterKey);
             $keyTs = $r->isOk() ? $r->unwrap() : 0;
             if ($keyTs > 0 && (time() - $keyTs) < $cooldown) {
@@ -662,31 +934,19 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         $_SESSION['board_last_post'] = $store;
     }
 
-    /** True if a packed (inet_pton) address is loopback (127.0.0.0/8, ::1, or ::ffff:127/8). */
-    private static function isLoopback(string $packedIp): bool
-    {
-        if (strlen($packedIp) === 4) {
-            return $packedIp[0] === "\x7f";          // 127.0.0.0/8
-        }
-        if (strlen($packedIp) === 16) {
-            if ($packedIp === inet_pton('::1')) {
-                return true;                         // ::1
-            }
-            // IPv4-mapped IPv6 loopback (::ffff:127.0.0.0/8)
-            return str_starts_with($packedIp, "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff")
-                && $packedIp[12] === "\x7f";
-        }
-        return false;
-    }
-
     // ── Context builders ──────────────────────────────────────────────────────
 
     /** @param array<string,mixed> $board */
     private function setHeader(array $board, string $activeView = ''): void
     {
+        $this->currentBoard = $board;
         $slug = self::mStr($board, 'slug');
         $this->ctx->set('board_slug',     $slug);
         $this->ctx->set('board_title',    self::mStr($board, 'title'));
+        // The window title names the board and the view, so tabs and history
+        // can be told apart (a thread's sets its subject in renderThread()).
+        $boardTitle = '/' . $slug . '/ — ' . self::mStr($board, 'title');
+        $this->ctx->set('title', $activeView === 'catalog' ? $boardTitle . ' — ' . $this->t->t('board.catalog') : $boardTitle);
         $this->ctx->set('board_subtitle', self::mStr($board, 'subtitle'));
         $this->ctx->set('board_desc',     self::mStr($board, 'description'));
         $this->ctx->set('board_nsfw',     self::mBool($board, 'nsfw'));
@@ -747,7 +1007,7 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         $this->ctx->set('form_action', $actionUrl);
         $this->ctx->set('is_reply',    $isReply);
         $this->ctx->set('prg_id',      $this->prg->createId($actionUrl));
-        $this->ctx->set('csrf_token',  $this->csrf->generate(self::FORM));
+        $this->ctx->set('csrf_token',  $this->formToken());
         $this->ctx->set('max_len',     self::mInt($board, 'max_post_len'));
 
         // Quote pre-fill: arriving via a post-No. link (/quote/N) seeds the reply
@@ -776,7 +1036,7 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         $max        = max(1, $this->config->maxFilesPerPost());
         $extraFiles = [];
         for ($i = 2; $i <= $max; $i++) {
-            $extraFiles[] = ['name' => 'image' . $i];
+            $extraFiles[] = ['name' => 'image' . $i, 'label' => $this->t->t('board.image_n', ['n' => $i])];
         }
         $this->ctx->set('extra_files',     $extraFiles);
         $this->ctx->set('has_extra_files', $extraFiles !== []);
@@ -893,6 +1153,11 @@ final class BoardController extends AbstractController implements ReadsPathSegme
             'has_poster_id' => self::mStr($post, 'poster_id') !== '',
             'flag_label'   => $flagLabel,
             'has_flag'     => $flagLabel !== '',
+            // Its poster may delete it: by account, or by the password they set.
+            'delete_url'    => $this->gate->can(ImageboardPermission::DELETE_OWN)
+                && (self::mBool($post, 'has_delete_pw') || $this->ownedByAccount($post))
+                ? $this->deleteUrl(self::mStr($this->currentBoard ?? [], 'slug'), $no)
+                : '',
             // "replies: >>x >>y" backlinks.
             'backlinks'     => $backlinks,
             'has_backlinks' => $backlinks !== [],
@@ -983,6 +1248,10 @@ final class BoardController extends AbstractController implements ReadsPathSegme
             'lbl_manage'            => 'board.manage',
             'lbl_replies_to'        => 'board.replies_to',
             'lbl_poster_id'         => 'board.poster_id',
+            'lbl_delete_title'      => 'board.delete_title',
+            'lbl_delete_link'       => 'board.delete',
+            'lbl_watched_heading'   => 'board.watched_heading',
+            'lbl_unwatch'           => 'board.unwatch',
         ] as $ctxKey => $tKey) {
             $this->ctx->set($ctxKey, $this->t->t($tKey));
         }
@@ -1004,6 +1273,11 @@ final class BoardController extends AbstractController implements ReadsPathSegme
     private function threadUrl(string $slug, int $tid, array $query = []): string
     {
         return $this->urlGen->toPagePath($this->t->t('WORDING_BOARD'), [$slug, 'thread', (string) $tid], $query, pathParams: true);
+    }
+
+    private function deleteUrl(string $slug, int $no): string
+    {
+        return $this->urlGen->toPagePath($this->t->t('WORDING_BOARD'), [$slug, 'delete', (string) $no]);
     }
 
     private function fileUrl(string $token, bool $thumb): string
@@ -1074,14 +1348,4 @@ final class BoardController extends AbstractController implements ReadsPathSegme
         }
     }
 
-    /** The poster's packed IP (inet_pton), or null when unavailable. */
-    private function packedIp(): ?string
-    {
-        $ipRaw = $this->request->server()->get('REMOTE_ADDR');
-        $ip    = is_scalar($ipRaw) ? (string) $ipRaw : '';
-        if ($ip === '' || !filter_var($ip, FILTER_VALIDATE_IP)) {
-            return null;
-        }
-        return inet_pton($ip) ?: null;
-    }
 }

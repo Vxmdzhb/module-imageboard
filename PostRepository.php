@@ -3,9 +3,6 @@ declare(strict_types=1);
 
 namespace AstrX\Imageboard;
 
-use AstrX\Imageboard\Diagnostic\ImageboardDbDiagnostic;
-use AstrX\Result\Diagnostics;
-use AstrX\Result\DiagnosticLevel;
 use AstrX\Result\Result;
 use PDO;
 use PDOException;
@@ -17,12 +14,14 @@ use PDOException;
  */
 final class PostRepository
 {
+    use ImageboardDbErrors;
+
     public function __construct(private readonly PDO $pdo) {}
 
     private const COLS =
         'id, thread_id, board_id, `no`, is_op, name, tripcode, capcode, poster_id,
          flag_code, subject, body_html, LOWER(HEX(user_id)) AS user_id, sage, banned,
-         UNIX_TIMESTAMP(created_at) AS created_ts';
+         (delete_pw_hash <> \'\') AS has_delete_pw, UNIX_TIMESTAMP(created_at) AS created_ts';
 
     // Absolute ceiling on posts loaded for one thread view — defence-in-depth so
     // a thread that somehow grows past its reply cap still renders in bounded
@@ -223,6 +222,23 @@ final class PostRepository
         return $this->one('board_id = :b AND `no` = :k', [':b' => $boardId, ':k' => $no]);
     }
 
+    /**
+     * The hash of the password its poster set to delete the post ('' for none).
+     *
+     * @return Result<string>
+     */
+    public function deletePasswordHash(int $id): Result
+    {
+        try {
+            $stmt = $this->pdo->prepare('SELECT delete_pw_hash FROM board_post WHERE id = :id');
+            $stmt->execute([':id' => $id]);
+            $hash = $stmt->fetchColumn();
+            return Result::ok(is_string($hash) ? $hash : '');
+        } catch (PDOException $e) {
+            return $this->err($e);
+        }
+    }
+
     /** @return Result<bool> */
     public function delete(int $id): Result
     {
@@ -362,13 +378,5 @@ final class PostRepository
         } catch (PDOException $e) {
             return $this->err($e);
         }
-    }
-
-    /** @return Result<never> */
-    private function err(PDOException $e): Result
-    {
-        return Result::err(null, Diagnostics::of(new ImageboardDbDiagnostic(
-            'astrx.imageboard/db_error', DiagnosticLevel::ERROR, $e->getMessage()
-        )));
     }
 }

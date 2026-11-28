@@ -253,6 +253,7 @@ final class AdminConfigImageboardController extends AbstractController
             'default_max_replies' => max(0,       self::mInt($p, 'default_max_replies', 500)),
             'flag_base_path'      => self::mStr($p, 'flag_base_path', '/flags'),
             'threads_per_page'    => max(1,       self::mInt($p, 'threads_per_page', 10)),
+            'live_refresh_secs'   => max(5,       self::mInt($p, 'live_refresh_secs', 30)),
             'preview_replies'     => max(0,       self::mInt($p, 'preview_replies', 5)),
             'role_colors'         => self::mStr($p, 'role_colors', 'ADMIN:red,MOD:purple,USER:white'),
         ];
@@ -281,6 +282,7 @@ final class AdminConfigImageboardController extends AbstractController
         $this->ctx->set('cfg_default_max_replies', $c->defaultMaxReplies());
         $this->ctx->set('cfg_flag_base_path',      $c->flagBasePath());
         $this->ctx->set('cfg_threads_per_page',    $c->threadsPerPage());
+        $this->ctx->set('cfg_live_refresh_secs',   $c->liveRefreshSecs());
         $this->ctx->set('cfg_preview_replies',     $c->previewReplies());
         $this->ctx->set('cfg_role_colors',         $c->roleColorsRaw());
 
@@ -372,6 +374,7 @@ final class AdminConfigImageboardController extends AbstractController
         $this->ctx->set('label_default_max_replies', $this->t->t('admin.config.imageboard.field.default_max_replies'));
         $this->ctx->set('label_flag_base_path',      $this->t->t('admin.config.imageboard.field.flag_base_path'));
         $this->ctx->set('label_threads_per_page',    $this->t->t('admin.config.imageboard.field.threads_per_page'));
+        $this->ctx->set('label_live_refresh_secs',   $this->t->t('admin.config.imageboard.field.live_refresh_secs'));
         $this->ctx->set('label_preview_replies',     $this->t->t('admin.config.imageboard.field.preview_replies'));
         $this->ctx->set('label_role_colors',         $this->t->t('admin.config.imageboard.field.role_colors'));
 
