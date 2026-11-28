@@ -3,9 +3,6 @@ declare(strict_types=1);
 
 namespace AstrX\Imageboard;
 
-use AstrX\Imageboard\Diagnostic\ImageboardDbDiagnostic;
-use AstrX\Result\Diagnostics;
-use AstrX\Result\DiagnosticLevel;
 use AstrX\Result\Result;
 use PDO;
 use PDOException;
@@ -17,6 +14,8 @@ use PDOException;
  */
 final class BoardModRepository
 {
+    use ImageboardDbErrors;
+
     public function __construct(private readonly PDO $pdo) {}
 
     /**
@@ -81,13 +80,5 @@ final class BoardModRepository
         } catch (PDOException $e) {
             return $this->err($e);
         }
-    }
-
-    /** @return Result<never> */
-    private function err(PDOException $e): Result
-    {
-        return Result::err(null, Diagnostics::of(new ImageboardDbDiagnostic(
-            'astrx.imageboard/db_error', DiagnosticLevel::ERROR, $e->getMessage()
-        )));
     }
 }
